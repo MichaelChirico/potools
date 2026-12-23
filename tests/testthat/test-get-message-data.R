@@ -61,6 +61,56 @@ test_that("Custom translation functions work in R and src", {
   )
 })
 
+test_that("custom_translation_functions$src handles defaults, duplicates, and overrides (#318)", {
+  # Redundant specification of a default src function should match default behavior
+  expect_identical(
+    get_message_data(
+      test_package("r_src_untranslated"),
+      custom_translation_functions = list(src = "error:1")
+    ),
+    get_message_data(test_package("r_src_untranslated"))
+  )
+
+  expect_identical(
+    get_message_data(
+      test_package("r_src_c"),
+      custom_translation_functions = list(src = "ngettext:0")
+    ),
+    get_message_data(test_package("r_src_c"))
+  )
+
+  # Exact duplicate specifications in custom_translation_functions$src are deduplicated
+  expect_identical(
+    get_message_data(
+      test_package("custom_translation"),
+      custom_translation_functions = list(src = c("MySrcTranslator:1", "MySrcTranslator:1"))
+    ),
+    get_message_data(
+      test_package("custom_translation"),
+      custom_translation_functions = list(src = "MySrcTranslator:1")
+    )
+  )
+
+  # Redundant snprintf:3 and custom override of a default src function work as expected
+  pkg = withr::local_tempdir()
+  dir.create(file.path(pkg, "src"))
+  writeLines(c("Package: customSrc", "Version: 0.1.0"), file.path(pkg, "DESCRIPTION"))
+  writeLines(
+    c(
+      'void f(char *buf) {',
+      '  snprintf(buf, 10, "formatted %d");',
+      '  error(1, "custom error arg");',
+      '}'
+    ),
+    file.path(pkg, "src", "test.c")
+  )
+  message_data = get_message_data(
+    pkg,
+    custom_translation_functions = list(src = c("snprintf:3", "error:2"))
+  )
+  expect_identical(message_data$msgid, c("formatted %d", "custom error arg"))
+})
+
 test_that("faulty custom_translation_functions specs error", {
   expect_error(
     get_message_data(
@@ -68,6 +118,31 @@ test_that("faulty custom_translation_functions specs error", {
       custom_translation_functions = list(src = "abc:def")
     ),
     "All inputs for src must be key-value pairs like fn:arg1", fixed = TRUE
+  )
+
+  expect_error(
+    get_message_data(
+      test_package("custom_translation"),
+      custom_translation_functions = list(src = "abc:1:2")
+    ),
+    "All inputs for src must be key-value pairs like fn:arg1", fixed = TRUE
+  )
+
+  expect_error(
+    get_message_data(
+      test_package("custom_translation"),
+      custom_translation_functions = list(src = c("MySrcTranslator:1", "MySrcTranslator:2"))
+    ),
+    "Conflicting custom translator specification(s) for src: MySrcTranslator", fixed = TRUE
+  )
+
+  expect_error(
+    get_message_data(
+      test_package("r_src_c"),
+      custom_translation_functions = list(src = "ngettext:1")
+    ),
+    "Invalid custom translator specification for src: ngettext must use ngettext:0.",
+    fixed = TRUE
   )
 
   expect_error(

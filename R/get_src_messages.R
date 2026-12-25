@@ -25,9 +25,15 @@ get_src_messages = function(
   if (!length(src_files)) return(src_msg_schema())
 
   custom_params = parse_src_keywords(custom_translation_functions)
+  if (length(custom_params)) {
+    message_calls = unique(rbind(DEFAULT_MESSAGE_CALLS, custom_params), by = "fname", fromLast = TRUE)
+    setkeyv(message_calls, "fname")
+  } else {
+    message_calls = DEFAULT_MESSAGE_CALLS
+  }
 
   msg = rbindlist(
-    lapply(normalizePath(file.path(dir, src_files)), get_file_src_messages, custom_params),
+    lapply(normalizePath(file.path(dir, src_files)), get_file_src_messages, message_calls),
     idcol = "file"
   )
 
@@ -70,7 +76,7 @@ get_src_messages = function(
   msg[]
 }
 
-get_file_src_messages = function(file, custom_params = NULL) {
+get_file_src_messages = function(file, message_calls = DEFAULT_MESSAGE_CALLS) {
   contents = readChar(file, file.size(file))
   exclusion_pos = gregexpr("# notranslate( (start|end))?", contents, perl=TRUE)[[1L]]
   # as a vector of single characters
@@ -197,16 +203,6 @@ get_file_src_messages = function(file, custom_params = NULL) {
 
   # drop calls associated with a translation, and anything but "known" messaging functions
   call_arrays = call_arrays[!translations, on = 'call_start']
-  if (length(custom_params)) {
-    # NB: could potentially save & do this just once (vs now: once per file), but it should be very cheap to do
-    message_calls = rbind(
-      DEFAULT_MESSAGE_CALLS,
-      custom_params
-    )
-    setkeyv(message_calls, "fname")
-  } else {
-    message_calls = DEFAULT_MESSAGE_CALLS
-  }
   call_arrays = call_arrays[fname %chin% message_calls$fname]
 
   # skip checking for singular arrays, since build_msgid_plural is doing a check
@@ -265,7 +261,7 @@ get_file_src_messages = function(file, custom_params = NULL) {
 parse_src_keywords = function(spec) {
   if (!length(spec)) return(data.table(NULL))
 
-  if (!all(kwd_idx <- grepl("[a-zA-Z0-9_]+:[0-9]+", spec))) {
+  if (!all(kwd_idx <- grepl("^[a-zA-Z0-9_]+:[0-9]+$", spec))) {
     stopf(
       # nolint next: line_length_linter.
       "Invalid custom translator specification(s): %s.\nAll inputs for src must be key-value pairs like fn:arg1. Custom plural messagers are not yet supported.",
@@ -276,6 +272,19 @@ parse_src_keywords = function(spec) {
   keyval = setDT(tstrsplit(spec, ":", fixed = TRUE))
   setnames(keyval, c("fname", "str_arg"))
   set(keyval, NULL, "str_arg", as.integer(keyval$str_arg))
+  keyval = unique(keyval)
+  if (anyDuplicated(keyval, by = "fname")) {
+    dup_fnames = unique(keyval$fname[duplicated(keyval, by = "fname")])
+    stopf(
+      "Conflicting custom translator specification(s) for src: %s. Only one target argument per function is supported.",
+      toString(dup_fnames)
+    )
+  }
+  if (any(keyval$fname == "ngettext" & keyval$str_arg != 0L)) {
+    stopf(
+      "Invalid custom translator specification for src: ngettext must use ngettext:0."
+    )
+  }
   keyval
 }
 

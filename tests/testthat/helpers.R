@@ -55,9 +55,9 @@ local_test_package <- function(..., .envir = parent.frame()) {
     "Package: test",
     "Version: 1.0.0"
   ))
-  dir_create(file.path(temp, c("po", "R")))
 
   files <- list(...)
+  dir_create(file.path(temp, unique(c("po", "R", dirname(as.character(names(files)))))))
   for (i in seq_along(files)) {
     writeLines(files[[i]], file.path(temp, names(files)[[i]]))
   }
